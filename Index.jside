@@ -1,0 +1,72 @@
+const ALLOWED_ORIGINS = [
+  'https://DIT-DOMÆNE-HER.dk',
+  'http://localhost:8080'
+];
+
+const MODEL = 'gemini-2.5-flash';
+const MAX_INPUT_LENGTH = 300;
+
+function corsHeaders(origin) {
+  const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Vary': 'Origin'
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get('Origin') || '';
+    const cors = corsHeaders(origin);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (request.method !== 'POST') {
+      return new Response('Kun POST', { status: 405, headers: cors });
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch (e) {
+      return new Response(JSON.stringify({ error: 'Ugyldig forespørgsel' }), {
+        status: 400,
+        headers: { ...cors, 'Content-Type': 'application/json' }
+      });
+    }
+
+    const { systemPrompt, userText } = body;
+
+    if (!systemPrompt || !userText || userText.length > MAX_INPUT_LENGTH) {
+      return new Response(JSON.stringify({ error: 'Ugyldigt input' }), {
+        status: 400,
+        headers: { ...cors, 'Content-Type': 'application/json' }
+      });
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
+
+    const payload = {
+      contents: [{ parts: [{ text: `Brugerens input til validering: ${userText}` }] }],
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      generationConfig: { responseMimeType: 'application/json' }
+    };
+
+    const geminiResponse = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await geminiResponse.text();
+
+    return new Response(data, {
+      status: geminiResponse.status,
+      headers: { ...cors, 'Content-Type': 'application/json' }
+    });
+  }
+};
